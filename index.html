@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>OrgFamily • Wi-Fi gated Clock-in</title>
+<style>
+  :root{--bg:#f7f9fc;--card:#fff;--ink:#0b1b2b;--muted:#5b6880;--brand:#2563eb;--ok:#10b981;--warn:#f59e0b}
+  *{box-sizing:border-box}body{margin:0;font-family:Inter, system-ui, "Noto Sans Thai", sans-serif;background:var(--bg);color:var(--ink)}
+  .wrap{max-width:1000px;margin:20px auto;padding:16px}
+  header{display:flex;align-items:center;gap:12px}
+  .logo{width:48px;height:48px;border-radius:10px;background:linear-gradient(135deg,var(--brand),#60a5fa);display:grid;place-items:center;color:white;font-weight:800}
+  .card{background:var(--card);border-radius:12px;padding:14px;box-shadow:0 6px 18px rgba(16,24,40,0.06)}
+  .grid{display:grid;grid-template-columns:340px 1fr;gap:12px;margin-top:12px}
+  @media (max-width:880px){.grid{grid-template-columns:1fr}}
+  label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+  input,select,textarea,button{font:inherit}
+  input,select,textarea{width:100%;padding:8px;border-radius:8px;border:1px solid #e6edf8;background:#fbfdff}
+  button{padding:8px 10px;border-radius:8px;border:0;background:var(--brand);color:white;cursor:pointer}
+  .btn-ghost{background:transparent;border:1px solid #e6edf8;color:var(--ink)}
+  .muted{color:var(--muted)}
+  .small{font-size:13px}
+  .hr{height:1px;background:#eef4ff;margin:12px 0;border-radius:2px}
+  .row{display:flex;gap:8px;align-items:center}
+  .pill{display:inline-block;padding:6px 8px;border-radius:999px;background:#f1f7ff;border:1px solid #e6efff;font-size:13px}
+  .status-ok{color:var(--ok);font-weight:700}
+  .status-bad{color:#ef4444;font-weight:700}
+  .log{max-height:260px;overflow:auto;padding:8px;border-radius:8px;border:1px dashed #e6efff;background:#fbfdff}
+  table{width:100%;border-collapse:collapse}
+  th,td{padding:8px;border-bottom:1px solid #f0f6ff;font-size:14px;text-align:left}
+  footer{margin-top:12px;color:var(--muted);font-size:13px}
+  .note{background:#fff8e6;border:1px solid #ffeec0;padding:8px;border-radius:8px;margin-top:8px}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="logo">OF</div>
+      <div>
+        <div style="font-weight:800">OrgFamily • ระบบลงชื่อเข้า/ออก (Wi-Fi gated)</div>
+        <div class="muted small">ล็อกอินได้เฉพาะเมื่อเชื่อมต่อจากเครือข่าย/ไวไฟที่องค์กรกำหนดไว้</div>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- LEFT: Auth & Network Test -->
+      <div class="card">
+        <h3 style="margin:0 0 8px 0">ล็อกอิน (ทดสอบเครือข่ายก่อน)</h3>
+        <div class="muted small">ระบบพยายามยืนยันว่าเครื่องอยู่บนเครือข่ายที่อนุญาต — อ่านหมายเหตุท้ายหน้า</div>
+
+        <div style="margin-top:10px">
+          <label>URL ตรวจสอบภายใน (Local token URL) — resource ที่เข้าถึงได้เฉพาะบน Wi-Fi ขององค์กร</label>
+          <input id="localTokenUrl" placeholder="เช่น http://192.168.1.100:8080/ping หรือ http://intranet.local/token" />
+          <small class="muted">ถ้ามีเครื่อง/เซิร์ฟเวอร์ที่ตอบเฉพาะในเครือข่าย ให้ใส่ที่นี่</small>
+
+          <label style="margin-top:10px">รายการ public IP / prefix ที่อนุญาต (คั่นด้วยคอมมา)</label>
+          <input id="allowedPublic" placeholder="เช่น 203.0.113.0/24, 198.51.100.14" />
+          <small class="muted">ทางเลือกสำรอง — ถ้า IP สาธารณะตรงกัน จะยอมให้ล็อกอิน</small>
+
+          <div class="hr"></div>
+
+          <label>ผู้ใช้ (demo)</label>
+          <select id="userSelect"></select>
+
+          <label style="margin-top:8px">รหัสผ่าน</label>
+          <input id="pw" type="password" placeholder="ใส่รหัส demo เช่น 1234" />
+
+          <div style="margin-top:10px" class="row">
+            <button id="btnCheck">ตรวจเครือข่าย & ล็อกอิน</button>
+            <button id="btnNetTest" class="btn-ghost">ทดสอบเครือข่ายเพียงอย่างเดียว</button>
+          </div>
+
+          <div id="netMsg" style="margin-top:10px"></div>
+
+          <div class="hr"></div>
+          <div class="muted small">สถานะการเชื่อมต่อ (ตรวจหลายทาง)</div>
+          <div style="margin-top:8px">
+            <div class="row"><div class="pill">Geolocation</div><div id="geoInfo" class="muted">ยังไม่ได้ทดสอบ</div></div>
+            <div class="row" style="margin-top:6px"><div class="pill">Local token</div><div id="localInfo" class="muted">ยังไม่ได้ทดสอบ</div></div>
+            <div class="row" style="margin-top:6px"><div class="pill">Public IP</div><div id="pubInfo" class="muted">ยังไม่ได้ทดสอบ</div></div>
+          </div>
+
+          <div class="hr"></div>
+          <div class="note">
+            <strong>หมายเหตุสำคัญ:</strong>
+            <ul style="margin:8px 0 0 18px;padding:0;color:var(--muted)">
+              <li>เบราว์เซอร์ไม่อนุญาตอ่าน SSID โดยตรง — เว็บแอปนี้จึงใช้วิธีทางอ้อม (fetch resource ภายใน, ตรวจ public IP ฯลฯ)</li>
+              <li>ถ้าต้องการความปลอดภัยจริง แนะนำทำการตรวจยืนยันฝั่งเซิร์ฟเวอร์ (server-side check) และใช้ HTTPS พร้อมระบบยืนยันตัวตนจริงจัง</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: Dashboard after login -->
+      <div class="card" id="dashWrap" style="display:none">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <div style="font-weight:800" id="who">User</div>
+            <div class="muted small" id="where">ล็อกอินจาก: <span id="whereText">ไม่ระบุ</span></div>
+          </div>
+          <div class="row">
+            <button id="btnSignOut" class="btn-ghost">ออกจากระบบ</button>
+          </div>
+        </div>
+
+        <div class="hr"></div>
+
+        <div style="display:flex;gap:12px;align-items:center">
+          <button id="btnClockIn" class="btn">ลงชื่อเข้า (Clock-in)</button>
+          <button id="btnClockOut" class="btn-ghost">ลงชื่อออก (Clock-out)</button>
+          <div class="muted small">สถานะปัจจุบัน: <span id="clockStatus">ไม่ได้ลงชื่อ</span></div>
+        </div>
+
+        <div class="hr"></div>
+
+        <h4 style="margin:6px 0">ประวัติ (กิจกรรมล่าสุด)</h4>
+        <div class="log" id="activityLog"></div>
+
+        <div class="hr"></div>
+
+        <h4 style="margin:6px 0">มอบหมายงาน (สั้นๆ)</h4>
+        <label class="small">มอบหมายให้</label>
+        <select id="assignTo"></select>
+        <label style="margin-top:8px" class="small">งาน (สั้น)</label>
+        <input id="taskText" placeholder="เช่น ตรวจสต็อก/อัปเดตรายงาน" />
+        <div class="row" style="margin-top:8px">
+          <button id="assignBtn" class="btn">มอบหมาย</button>
+          <button id="assignLocalBtn" class="btn-ghost">มอบหมาย (เฉพาะเมื่อผู้รับอยู่ใน Wi-Fi)</button>
+        </div>
+
+        <div class="hr"></div>
+        <h4 style="margin:6px 0">บันทึกการมอบหมาย</h4>
+        <div id="taskLog" class="log"></div>
+      </div>
+    </div>
+
+    <footer>
+      ตัวอย่าง demo — เก็บข้อมูลทั้งหมดในเครื่อง (localStorage). สำหรับ production ควรย้าย logic การตรวจเครือข่ายและบันทึกไป server-side.
+    </footer>
+  </div>
+
+<script>
+/*
+OrgFamily Wi-Fi gated clock-in (single-file demo)
+- พยายามตรวจเครือข่ายด้วย:
+  1) fetch ไปยัง URL ภายใน (localTokenUrl) — หากตอบได้ แปลว่าอยู่เครือข่ายนั้น
+  2) ตรวจ public IP ผ่าน ipify (https://api.ipify.org?format=json) — ถ้ามีรายการ public IP ที่อนุญาตก็ยอมเข้า
+  3) (optionally) ใช้ Geolocation API เพื่อให้ admin ตรวจระยะห่างจากพิกัดที่อนุญาต — โค้ดเตรียมไว้แล้ว
+- ข้อจำกัด: ไม่มีวิธีอ่าน SSID โดยตรงใน browser — ถ้าต้องการมั่นใจจริง ต้องทำฝั่งเซิร์ฟเวอร์/rouer-side
+- เก็บข้อมูลผู้ใช้, tasks, logs ใน localStorage (demo).
+*/
+
+/* ----- Storage helpers ----- */
+const LS = (k, v) => v === undefined ? JSON.parse(localStorage.getItem(k) || "null") : localStorage.setItem(k, JSON.stringify(v));
+
+/* ----- Default demo data ----- */
+if (!LS('of_demo_users')) {
+  LS('of_demo_users', [
+    { username: 'ann', pw: '1234', display: 'Ann (หัวหน้า)' , allowedPublic: [] },
+    { username: 'bob', pw: 'abcd', display: 'Bob (พนักงาน)' , allowedPublic: [] },
+    { username: 'chai', pw: 'chai', display: 'Chai (พนักงาน)' , allowedPublic: [] }
+  ]);
+}
+if (!LS('of_settings')) {
+  LS('of_settings', {
+    localTokenUrl: '', // ตัวอย่าง: http://192.168.1.50:8080/ping
+    allowedPublic: ''  // ตัวอย่าง: "203.0.113.0/24,198.51.100.14"
+  });
+}
+if (!LS('of_logs')) LS('of_logs', []);
+if (!LS('of_tasks')) LS('of_tasks', []);
+if (!LS('of_session')) LS('of_session', null);
+
+/* ----- Utils ----- */
+const $ = id => document.getElementById(id);
+const toISO = (d=new Date()) => d.toISOString();
+const nowStr = () => new Date().toLocaleString();
+function toast(msg){ const t = document.createElement('div'); t.textContent=msg; Object.assign(t.style,{position:'fixed',right:'16px',bottom:'16px',background:'#0b122b',color:'#fff',padding:'8px 10px',borderRadius:'8px',zIndex:9999}); document.body.appendChild(t); setTimeout(()=>t.remove(),1600); }
+
+/* ----- Init UI ----- */
+function initUI(){
+  // load settings
+  const s = LS('of_settings') || {};
+  $('localTokenUrl').value = s.localTokenUrl || '';
+  $('allowedPublic').value = s.allowedPublic || '';
+
+  // populate users
+  const users = LS('of_demo_users') || [];
+  const sel = $('userSelect'); sel.innerHTML = '';
+  users.forEach(u => sel.appendChild(new Option(u.display + ' ('+u.username+')', u.username)));
+  const assign = $('assignTo'); assign.innerHTML = '';
+  users.forEach(u => assign.appendChild(new Option(u.display + ' ('+u.username+')', u.username)));
+
+  // wire up events
+  $('btnNetTest').addEventListener('click', async ()=>{
+    await testNetworkOnly(true);
+  });
+  $('btnCheck').addEventListener('click', async ()=>{
+    await attemptLogin();
+  });
+
+  $('btnSignOut').addEventListener('click', ()=>{ LS('of_session', null); currentSession=null; renderSession(); pushLog('ออกจากระบบ'); });
+
+  $('btnClockIn').addEventListener('click', ()=> clockAction('in'));
+  $('btnClockOut').addEventListener('click', ()=> clockAction('out'));
+
+  $('assignBtn').addEventListener('click', assignTask);
+  $('assignLocalBtn').addEventListener('click', assignTaskLocal);
+
+  // store settings when changed
+  $('localTokenUrl').addEventListener('change', ()=> { const s=LS('of_settings')||{}; s.localTokenUrl=$('localTokenUrl').value.trim(); LS('of_settings',s); toast('บันทึก URL ตรวจสอบ'); });
+  $('allowedPublic').addEventListener('change', ()=> { const s=LS('of_settings')||{}; s.allowedPublic=$('allowedPublic').value.trim(); LS('of_settings',s); toast('บันทึกรายการ public IP'); });
+
+  renderLogs(); renderTasks();
+  renderSession();
+}
+initUI();
+
+/* ----- Logging ----- */
+function pushLog(msg){
+  const logs = LS('of_logs') || [];
+  logs.unshift({ t: toISO(), msg });
+  LS('of_logs', logs);
+  renderLogs();
+}
+function renderLogs(){
+  const logs = LS('of_logs') || [];
+  $('activityLog').innerHTML = logs.slice(0,100).map(l => `<div style="margin-bottom:8px"><small class="muted">${new Date(l.t).toLocaleString()}</small><div>${l.msg}</div></div>`).join('<hr style="margin:8px 0;border:none;border-top:1px dashed #eef5ff"/>');
+}
+
+/* ----- Tasks logs ----- */
+function renderTasks(){
+  const tasks = LS('of_tasks') || [];
+  $('taskLog').innerHTML = tasks.slice(0,100).map(t => `<div style="margin-bottom:8px"><div><strong>${t.title}</strong></div><small class="muted">to: ${t.assignee} • ${new Date(t.t).toLocaleString()}</small><div>${t.desc||''}</div></div>`).join('<hr style="margin:8px 0;border:none;border-top:1px dashed #eef5ff"/>');
+}
+
+/* ----- Session & Clock ----- */
+let currentSession = LS('of_session');
+
+function renderSession(){
+  currentSession = LS('of_session');
+  if(currentSession){
+    $('dashWrap').style.display = 'block';
+    $('who').textContent = currentSession.display || currentSession.username;
+    $('whereText').textContent = currentSession.networkDesc || 'ไม่ระบุ';
+    $('clockStatus').textContent = currentSession.clockedIn ? `ลงชื่อเข้าแล้ว (${currentSession.clockedInAt})` : 'ยังไม่ได้ลงชื่อ';
+  } else {
+    $('dashWrap').style.display = 'none';
+  }
+  renderLogs();
+  renderTasks();
+}
+
+/* ----- Clock actions ----- */
+function clockAction(kind){
+  if(!currentSession){ alert('ยังไม่ได้ล็อกอิน'); return; }
+  const logs = LS('of_logs') || [];
+  if(kind==='in'){
+    currentSession.clockedIn = true;
+    currentSession.clockedInAt = nowStr();
+    pushLog(`Clock-in: ${currentSession.username} (${currentSession.networkDesc||'network?'})`);
+  } else {
+    currentSession.clockedIn = false;
+    pushLog(`Clock-out: ${currentSession.username}`);
+  }
+  LS('of_session', currentSession);
+  renderSession();
+}
+
+/* ----- Task assign ----- */
+function assignTask(){
+  const assignee = $('assignTo').value;
+  const desc = $('taskText').value.trim();
+  if(!assignee || !desc) { alert('เลือกผู้รับ และกรอกเนื้องาน'); return; }
+  const tasks = LS('of_tasks') || [];
+  tasks.unshift({ assignee, title: desc.slice(0,60), desc, t: toISO() });
+  LS('of_tasks', tasks); renderTasks(); pushLog(`มอบหมาย: "${desc.slice(0,60)}" -> ${assignee}`);
+  $('taskText').value = '';
+}
+
+async function assignTaskLocal(){
+  // only assign if assignee is currently on the allowed network
+  const assignee = $('assignTo').value;
+  const desc = $('taskText').value.trim();
+  if(!assignee || !desc) { alert('เลือกผู้รับ และกรอกเนื้องาน'); return; }
+  // For demo: we simulate by running network test; in real life server should verify recipient presence
+  const net = await testNetworkOnly(false);
+  // net.ok means this current client is on allowed network; but assigning to other user requires server-side presence detection — here we just require admin to be local
+  if(!net.ok){ alert('คุณไม่ได้อยู่บนเครือข่ายที่อนุญาต — ไม่สามารถมอบหมายแบบ local'); pushLog(`พยายามมอบหมายแบบ local แต่ไม่อยู่เครือข่าย`); return; }
+  const tasks = LS('of_tasks') || [];
+  tasks.unshift({ assignee, title: desc.slice(0,60), desc, t: toISO(), localAssigned:true });
+  LS('of_tasks', tasks); renderTasks(); pushLog(`มอบหมาย (local) : "${desc.slice(0,60)}" -> ${assignee}`);
+  $('taskText').value = '';
+}
+
+/* ----- Network checks ----- */
+
+/*
+Strategy:
+1) Try fetch(localTokenUrl) with timeout (admin can set). If success -> network ok.
+2) Otherwise get public IP via ipify; check against allowedPublic list (admin)
+3) Optionally attempt to fetch common router endpoints (generate_204 typical captive portal) - but not guaranteed.
+4) Also try Geolocation API if available (for admin eyeballing).
+*/
+function timeoutFetch(url, ms=3000){
+  return new Promise((resolve, reject)=>{
+    const id = setTimeout(()=>{ reject(new Error('timeout')); }, ms);
+    fetch(url, {mode:'no-cors'}).then(res=>{
+      clearTimeout(id);
+      // mode no-cors won't allow inspect status; treat as success if no network error
+      resolve({ ok: true, res });
+    }).catch(err=>{
+      clearTimeout(id);
+      reject(err);
+    });
+  });
+}
+
+async function getPublicIP(){
+  try {
+    const r = await fetch('https://api.ipify.org?format=json', {cache:'no-store'});
+    if(!r.ok) throw new Error('ipify fail');
+    const j = await r.json();
+    return j.ip;
+  } catch(e){
+    return null;
+  }
+}
+
+// simple IP in prefix checker (supports single ip or a/b CIDR like 203.0.113.0/24)
+function ipInAllowed(ip, allowedListText){
+  if(!ip || !allowedListText) return false;
+  const parts = allowedListText.split(',').map(x=>x.trim()).filter(Boolean);
+  const toNum = s => s.split('.').reduce((acc,n)=>acc*256 + (+n),0);
+  const ipNum = toNum(ip);
+  for(const p of parts){
+    if(p.includes('/')){
+      const [net, bits] = p.split('/');
+      const mask = ~((1<<(32-parseInt(bits)))-1) >>> 0;
+      if((toNum(net) & mask) === (ipNum & mask)) return true;
+    } else {
+      if(p === ip) return true;
+    }
+  }
+  return false;
+}
+
+async function tryLocalToken(url){
+  if(!url) return {ok:false, err:'no-url'};
+  try {
+    // use fetch with no-cors to avoid CORS blocking in many routers — success means request did not fail at network level
+    await timeoutFetch(url, 2500);
+    return {ok:true};
+  } catch(e){
+    return {ok:false, err: e && e.message ? e.message : String(e)};
+  }
+}
+
+// try common router/gateway endpoints (some devices respond with 204 or favicon)
+const COMMON_LOCAL_PATHS = [
+  'http://192.168.0.1/generate_204',
+  'http://192.168.1.1/generate_204',
+  'http://10.0.0.1/generate_204',
+  'http://192.168.0.1/favicon.ico',
+  'http://192.168.1.1/favicon.ico',
+  'http://10.0.0.1/favicon.ico'
+];
+
+async function tryCommonLocal(){
+  for(const u of COMMON_LOCAL_PATHS){
+    try {
+      await timeoutFetch(u, 1500);
+      return {ok:true, url:u};
+    } catch(e){}
+  }
+  return {ok:false};
+}
+
+async function tryGeolocation(){
+  if(!navigator.geolocation) return {ok:false, err:'no-geo'};
+  return new Promise((resolve)=>{
+    navigator.geolocation.getCurrentPosition(pos=>{
+      resolve({ok:true, lat: pos.coords.latitude, lng: pos.coords.longitude});
+    }, err=>{
+      resolve({ok:false, err: err && err.message ? err.message : String(err)});
+    }, {timeout:8000});
+  });
+}
+
+/* Public function invoked by UI */
+async function testNetworkOnly(showToast=false){
+  // UI: reset info
+  $('geoInfo').textContent = 'กำลังทดสอบ...';
+  $('localInfo').textContent = 'กำลังทดสอบ...';
+  $('pubInfo').textContent = 'กำลังทดสอบ...';
+  $('netMsg').innerHTML = '';
+
+  const s = LS('of_settings') || {};
+  const localUrl = s.localTokenUrl || '';
+  const allowedPublic = s.allowedPublic || '';
+
+  // 1) try local token url if set
+  let localRes = await tryLocalToken(localUrl);
+  if(localRes.ok){
+    $('localInfo').innerHTML = '<span class="status-ok">พบ token ภายใน</span>';
+    if(showToast) toast('เครือข่ายภายในตรวจสอบผ่าน (local token)');
+    return {ok:true, method:'localToken', networkDesc:`localToken:${localUrl}`};
+  } else {
+    $('localInfo').innerHTML = `<span class="muted small">ไม่พบ token (${localRes.err||'no response'})</span>`;
+  }
+
+  // 2) try common local addresses
+  const common = await tryCommonLocal();
+  if(common.ok){
+    $('localInfo').innerHTML = `<span class="status-ok">พบอุปกรณ์เครือข่าย: ${common.url}</span>`;
+    if(showToast) toast('ตรวจพบ gateway ภายใน — อาจเป็นเครือข่ายในองค์กร');
+    return {ok:true, method:'gateway', networkDesc:common.url};
+  }
+
+  // 3) try public IP check
+  const pubip = await getPublicIP();
+  if(pubip){
+    $('pubInfo').textContent = `IP: ${pubip}`;
+    const allowed = allowedPublic || $('allowedPublic').value || '';
+    if(ipInAllowed(pubip, allowed)){
+      $('pubInfo').innerHTML = `<span class="status-ok">IP สาธารณะตรงกับรายการที่อนุญาต (${pubip})</span>`;
+      if(showToast) toast('Public IP ตรงกับรายการที่อนุญาต');
+      return {ok:true, method:'publicIP', networkDesc:`public:${pubip}`};
+    } else {
+      $('pubInfo').innerHTML = `<span class="muted small">IP สาธารณะ: ${pubip} (ไม่อยู่ในรายการอนุญาต)</span>`;
+    }
+  } else {
+    $('pubInfo').innerHTML = `<span class="muted small">ไม่สามารถตรวจ IP สาธารณะได้</span>`;
+  }
+
+  // 4) optionally geolocation for admin debugging (not secure)
+  const geo = await tryGeolocation();
+  if(geo.ok){
+    $('geoInfo').innerHTML = `<span class="small">พิกัด: ${geo.lat.toFixed(5)}, ${geo.lng.toFixed(5)}</span>`;
+  } else {
+    $('geoInfo').innerHTML = `<span class="muted small">ไม่สามารถขอพิกัด (${geo.err})</span>`;
+  }
+
+  if(showToast) toast('ไม่พบเครือข่ายที่อนุญาต');
+  return {ok:false, reason:'not-on-network'};
+}
+
+/* ----- Login flow ----- */
+async function attemptLogin(){
+  const username = $('userSelect').value;
+  const pw = $('pw').value || '';
+  const users = LS('of_demo_users') || [];
+  const u = users.find(x=>x.username===username && x.pw===pw);
+  if(!u){ $('netMsg').innerHTML = '<span class="status-bad">ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง</span>'; pushLog(`ล็อกอินล้มเหลว: ${username}`); return; }
+
+  $('netMsg').textContent = 'กำลังตรวจเครือข่ายก่อนอนุญาต...';
+  const ok = await testNetworkOnly(true);
+  if(!ok.ok){
+    $('netMsg').innerHTML = '<span class="status-bad">ปฏิเสธการเข้า: ไม่พบเครือข่ายที่อนุญาต</span>';
+    pushLog(`ล็อกอินปฏิเสธ (เครือข่าย): ${username}`);
+    return;
+  }
+  // success
+  const session = { username: u.username, display: u.display, t: toISO(), networkDesc: ok.networkDesc || ok.method, clockedIn:false };
+  LS('of_session', session);
+  currentSession = session;
+  $('netMsg').innerHTML = `<span class="status-ok">ล็อกอินสำเร็จที่ ${ok.networkDesc || ok.method}</span>`;
+  pushLog(`ล็อกอินสำเร็จ: ${u.username} (${ok.method})`);
+  renderSession();
+}
+
+/* ----- initial render ----- */
+renderLogs();
+renderTasks();
+
+/* ----- expose window for debugging (optional) ----- */
+window._of = { LS, pushLog, testNetworkOnly, attemptLogin, tryLocalToken };
+
+</script>
+</body>
+</html>
